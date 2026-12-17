@@ -4,6 +4,9 @@
 
 FandanGO plugin for the NMR facility at Goethe University Frankfurt (GUF) - automating metadata collection from LOGS and Excel, generating structured JSON files, and transferring metadata to ARIA.
 
+For an overview of the workflow and a brief explanation of each Python function,
+see `./docs/documentations.md` 
+
 ## Installation
 
 Install FandanGO as explained in the [FandanGO Core documentation](https://github.com/FragmentScreen/fandanGO-core)
@@ -17,6 +20,15 @@ fandango install-plugin --plugin fandanGO-nmr-guf
 ```
 
 Set up your `plugin.cfg` and `.env` files based on the provided templates.
+
+The plugin requires `fandanGO-aria==2.2.6`. Update an existing environment with
+`python -m pip install --upgrade fandanGO-aria==2.2.6`
+
+Experiment exports contain: `projects`, `datasets`,
+`samples`, verified `customTypes` and a `dataQuality` report. Sample references
+resolve to complete sample entries, including shared target, cocktail and
+component samples. All custom-value sections and unit-bearing field labels are
+preserved. Concentrations are not calculated or guessed.
 
 ## Usage
 
@@ -77,6 +89,101 @@ Set up your `plugin.cfg` and `.env` files based on the provided templates.
    ```bash
    fandango execute --name guf --action send-metadata --visit-id 2
    ```
+
+   The visit must match the VID in the exported LOGS project. The sender includes
+   the full experiment graph and both analysis products when registered:
+   `analyzedMetadata` from `generate-library-from-excel`, and `libraryAnalysis`
+   from `generate-library-metadata`.
+
+## Incomplete and historical metadata
+
+Generation preserves the available metadata and reports missing references,
+missing scientific values, unsupported types and historical dataset labels in
+`dataQuality.issues`. Historical labels are not rewritten to modern types.
+Unknown concentrations or volumes are never replaced with zero. A transient
+LOGS retrieval failure leaves the previous export file intact.
+
+Uploads reject scientifically incomplete graphs by default. After reviewing the
+quality report, explicitly preserve the available metadata with:
+
+```sh
+fandanGO execute --name guf --action send-metadata --visit-id VISIT_ID --incomplete-policy preserve
+```
+
+This retains the quality report in ARIA; it does not repair missing information.
+
+## LOGS–ARIA links and retries
+
+There are two separate steps. First, `generate-experiment-metadata` reads the
+experiment information from LOGS and saves a JSON file on your computer. This
+requires a LOGS API key with read access. Later, `send-metadata` reads that saved
+file and uploads its contents to ARIA.
+
+A normal upload changes ARIA only:
+
+```sh
+fandanGO execute --name guf --action send-metadata --visit-id VISIT_ID
+```
+
+The uploaded metadata includes links to the original LOGS datasets. Someone
+viewing the metadata in ARIA can therefore follow those links back to LOGS.
+The source datasets in LOGS, including their Notes, stay unchanged. This upload
+does not need LOGS edit permission or a connection to LOGS.
+
+**Write-back means adding a link in the other direction: from LOGS to ARIA.**
+With `--write-back-logs yes`, the plugin also connects to LOGS. After ARIA confirms
+the metadata upload, it appends a line to each exported dataset's Notes:
+
+```text
+ARIA record: <URL of the uploaded ARIA record>
+```
+
+For example, Notes containing `Measured at 298 K` would keep that text and gain
+the ARIA link underneath it. The plugin does not replace the existing Notes or
+change the scientific data. A person opening the dataset in LOGS can then follow
+the new link to its ARIA record. Adding this line is still a change to LOGS, so it
+requires a LOGS API key with edit permission for the affected datasets.
+
+`ARIA_RECORD_URL_TEMPLATE` tells the plugin how to build that ARIA record link.
+Copy the setting from `.env.template` into your `.env` file and set its host to
+your ARIA output website—the website where people view records, rather than the
+GraphQL API endpoint. The plugin fills in placeholders such as `{record_id}`
+using the identifiers returned by ARIA. Then explicitly enable write-back:
+
+```sh
+fandanGO execute --name guf --action send-metadata --visit-id VISIT_ID --write-back-logs yes
+```
+
+Replace `VISIT_ID` with the VID in the exported LOGS project. Each dataset also
+needs an unambiguous writable Notes field. If you only want to upload to ARIA and
+leave LOGS unchanged, omit `--write-back-logs yes`. Enable it only when you intend
+and are authorized to add the Notes links. Both upload modes require ARIA edit
+access to the selected visit.
+
+| Command option | Changes in ARIA | Changes in LOGS |
+| --- | --- | --- |
+| No write-back option | Uploads metadata containing LOGS dataset links. | None. |
+| `--write-back-logs yes` | Uploads the same metadata. | Appends the ARIA record link to each source dataset's Notes after upload confirmation. |
+
+The incomplete-data policy is a separate setting. If you have reviewed an
+incomplete export and intend to upload the available metadata, add
+`--incomplete-policy preserve` to either command. It does not grant LOGS edit
+permission or enable write-back.
+
+A local receipt records known bucket, record and field IDs and completed
+backlinks. Retry with unchanged export and analysis files after a partial failure.
+The sender checks an existing record for an identical `JSON_LOGS` field before
+uploading again, covering a lost field response. An unknown bucket or record
+creation outcome requires manual inspection rather than automatically creating a
+duplicate. Concurrent uploads for the same project are not supported. Avoid
+concurrent Notes edits while writing backlinks; there is no cross-system transaction.
+
+ARIA must advertise the `LOGS` schema and `JSON_LOGS` field type. The installed
+`ddapi-record-logs` library contains the base handler but some versions register
+only its specialized variants. Register `LOGSJSONHandler` in the service if it is
+missing. The sender checks capabilities before creating objects and passes a
+Python object to the ARIA SDK, which serializes it exactly once. Configure the
+GraphQL/proxy body limits for the size of a complete metadata graph.
 
 ## Security Scanning
 
