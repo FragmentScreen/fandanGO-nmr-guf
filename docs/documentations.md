@@ -1,12 +1,4 @@
-# FandanGO - NMR@GUF plugin
-
-[![OSV Scanner](https://github.com/FragmentScreen/fandanGO-nmr-guf/actions/workflows/osv-scanner.yml/badge.svg)](https://github.com/FragmentScreen/fandanGO-nmr-guf/actions/workflows/osv-scanner.yml)
-
-FandanGO plugin for the NMR facility at Goethe University Frankfurt (GUF).
-
-Overview of the workflow and a brief explanation of each Python function
-
-## Function guide
+# FandanGO NMR@GUF plugin: Function guide
 
 This section describes the Python functions in `nmrguf/`, including internal
 helpers. Names beginning with `_` are implementation helpers rather than CLI
